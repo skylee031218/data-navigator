@@ -1,315 +1,193 @@
 /* =====================================================================
- * tools/neural.js — [과제 2] 인공신경망 프로그램 (다층 퍼셉트론, MLP)
+ * tools/neural.js — 인공신경망 도구  (계산: 과제 2 nn.js 의 MLP·Trainer 코드)
  * ---------------------------------------------------------------------
- * 구조: 입력층 → 은닉층(여러 개) → 출력층
+ * LLM이 "신경망으로 예측해줘"라고 판단하면 이 도구를 부른다.
+ * 실제 계산은 js/assignments/nn-core.js 에 있는 과제 2 원본 코드가 한다.
  *
- *   한 층의 계산:  z = W·a + b        ← 가중치(W)와 편향(b)의 '선형' 결합
- *                  a' = f(z)          ← 활성화 함수 f로 '비선형'을 만든다
- *   활성화 함수가 없으면 층을 아무리 쌓아도 결국 직선(선형) 하나와 같다.
+ *   NN.Trainer  : 학습/시험 데이터 나누기(무작위 20% 또는 선체 단위), 표준화,
+ *                 비교용 회귀 모델 3개(직선, 3차 곡선, 입력 전체 선형회귀) 준비
+ *   NN.MLP      : 순전파 z = Σ(w·x) + b → a = f(z),  역전파(체인 룰),  Adam 최적화
  *
- *   활성화 함수     f(z)                     미분 f'(z)
- *   ReLU            max(0, z)                z>0 이면 1, 아니면 0
- *   tanh            (eᶻ−e⁻ᶻ)/(eᶻ+e⁻ᶻ)        1 − a²
- *   sigmoid         1/(1+e⁻ᶻ)                a(1 − a)
- *   → e^x 꼴이라 미분이 자기 자신으로 표현되어 계산이 빠르다.
- *
- * 학습(= 가장 좋은 W, b 찾기):
- *   1) 순전파: 입력을 넣어 예측값 ŷ 계산
- *   2) 손실:   MSE = 평균((ŷ − y)²)
- *   3) 역전파: 합성함수 미분법(연쇄법칙)으로 ∂손실/∂W, ∂손실/∂b 계산
- *   4) 갱신:   W ← W − 학습률 × 기울기   (경사하강법, 여기서는 개선형인 Adam 사용)
- *   입력과 출력은 Z점수 (x − 평균)/표준편차 로 표준화해서 학습한다.
+ * 이 파일이 하는 일은 '연결'이다.
+ *   ① 대화에서 받은 열 이름으로 Trainer 에 넣을 X, y, 선체 열쇠를 만든다
+ *   ② 학습을 조금씩 나눠 돌리며 진행 상황을 화면에 보여준다
+ *   ③ 결과(학습 곡선, 예측 vs 실제, 모델 비교, 변수 중요도)를 그래프로 만든다
  * ===================================================================== */
 (function (DN) {
   'use strict';
   const M = DN.math, T = DN.tools, CH = DN.chart;
-
-  const ACT = {
-    relu: { f: (z) => (z > 0 ? z : 0), d: (z) => (z > 0 ? 1 : 0), name: 'ReLU' },
-    tanh: { f: Math.tanh, d: (z, a) => 1 - a * a, name: 'tanh' },
-    sigmoid: { f: (z) => 1 / (1 + Math.exp(-z)), d: (z, a) => a * (1 - a), name: 'sigmoid' },
-  };
-
-  class MLP {
-    constructor(sizes, actName, rng) {
-      this.sizes = sizes;
-      this.actName = actName;
-      this.act = ACT[actName];
-      this.W = []; this.b = [];
-      for (let l = 0; l < sizes.length - 1; l++) {
-        const nin = sizes[l], nout = sizes[l + 1];
-        // 가중치 초기값: ReLU는 He 초기화, tanh/sigmoid는 Xavier 초기화
-        const scale = actName === 'relu' ? Math.sqrt(2 / nin) : Math.sqrt(1 / nin);
-        this.W.push(Float64Array.from({ length: nout * nin }, () => M.randn(rng) * scale));
-        this.b.push(new Float64Array(nout));
-      }
-    }
-    get paramCount() { return this.W.reduce((s, w, l) => s + w.length + this.b[l].length, 0); }
-
-    /** 순전파: 각 층의 z(활성화 전)와 a(활성화 후)를 모두 저장 (역전파에 필요) */
-    forward(x) {
-      const zs = [], as = [Float64Array.from(x)];
-      const L = this.W.length;
-      for (let l = 0; l < L; l++) {
-        const nin = this.sizes[l], nout = this.sizes[l + 1], W = this.W[l], b = this.b[l], a = as[l];
-        const z = new Float64Array(nout), out = new Float64Array(nout);
-        for (let o = 0; o < nout; o++) {
-          let s = b[o];
-          for (let i = 0; i < nin; i++) s += W[o * nin + i] * a[i];
-          z[o] = s;
-          out[o] = l === L - 1 ? s : this.act.f(s); // 출력층은 회귀이므로 활성화 없이(항등함수)
-        }
-        zs.push(z); as.push(out);
-      }
-      return { zs, as };
-    }
-    predict(x) { const { as } = this.forward(x); return as[as.length - 1][0]; }
-
-    /** 미니배치 하나에 대해 기울기 계산 (역전파) */
-    gradients(batchX, batchY) {
-      const L = this.W.length;
-      const gW = this.W.map((w) => new Float64Array(w.length));
-      const gb = this.b.map((b) => new Float64Array(b.length));
-      const B = batchX.length;
-      for (let s = 0; s < B; s++) {
-        const { zs, as } = this.forward(batchX[s]);
-        // 출력층의 오차 신호: ∂MSE/∂ŷ = 2(ŷ − y)/B
-        let delta = Float64Array.of((2 * (as[L][0] - batchY[s])) / B);
-        for (let l = L - 1; l >= 0; l--) {
-          const nin = this.sizes[l], nout = this.sizes[l + 1], W = this.W[l], aPrev = as[l];
-          for (let o = 0; o < nout; o++) {
-            gb[l][o] += delta[o];
-            for (let i = 0; i < nin; i++) gW[l][o * nin + i] += delta[o] * aPrev[i];
-          }
-          if (l > 0) {
-            // 연쇄법칙: 이전 층으로 오차를 되돌려 보내면서 활성화 함수의 미분을 곱한다
-            const prev = new Float64Array(nin);
-            for (let i = 0; i < nin; i++) {
-              let s2 = 0;
-              for (let o = 0; o < nout; o++) s2 += W[o * nin + i] * delta[o];
-              prev[i] = s2 * this.act.d(zs[l - 1][i], aPrev[i]);
-            }
-            delta = prev;
-          }
-        }
-      }
-      return { gW, gb };
-    }
-    snapshot() { return { W: this.W.map((w) => Float64Array.from(w)), b: this.b.map((b) => Float64Array.from(b)) }; }
-    restore(s) { this.W = s.W.map((w) => Float64Array.from(w)); this.b = s.b.map((b) => Float64Array.from(b)); }
-  }
-
-  /** Adam 최적화: 기울기의 이동평균(m)과 제곱의 이동평균(v)으로 보폭을 자동 조절하는 경사하강법 */
-  class Adam {
-    constructor(net, lr) {
-      this.lr = lr; this.t = 0; this.b1 = 0.9; this.b2 = 0.999; this.eps = 1e-8;
-      this.mW = net.W.map((w) => new Float64Array(w.length)); this.vW = net.W.map((w) => new Float64Array(w.length));
-      this.mb = net.b.map((b) => new Float64Array(b.length)); this.vb = net.b.map((b) => new Float64Array(b.length));
-    }
-    step(net, { gW, gb }) {
-      this.t++;
-      const { b1, b2, eps, lr } = this;
-      const c1 = 1 - b1 ** this.t, c2 = 1 - b2 ** this.t;
-      const upd = (P, G, Mm, V) => {
-        for (let k = 0; k < P.length; k++) {
-          Mm[k] = b1 * Mm[k] + (1 - b1) * G[k];
-          V[k] = b2 * V[k] + (1 - b2) * G[k] * G[k];
-          P[k] -= (lr * (Mm[k] / c1)) / (Math.sqrt(V[k] / c2) + eps);
-        }
-      };
-      for (let l = 0; l < net.W.length; l++) { upd(net.W[l], gW[l], this.mW[l], this.vW[l]); upd(net.b[l], gb[l], this.mb[l], this.vb[l]); }
-    }
-  }
-
   const tick = () => new Promise((r) => setTimeout(r, 0));
-  const mse = (net, X, Y) => { let s = 0; for (let i = 0; i < X.length; i++) s += (net.predict(X[i]) - Y[i]) ** 2; return s / Math.max(1, X.length); };
+  const SEED = 42; // 과제 2와 같은 난수 시드 → 같은 설정이면 같은 결과
 
-  /**
-   * 신경망 학습 전체 과정 (다른 도구에서도 재사용)
-   * cols: 입력 열 배열들, y: 출력 배열
-   */
-  async function trainNetwork(cols, y, opt = {}, ctx = {}) {
-    const hidden = opt.hidden || [16, 16];
-    const act = opt.activation || 'tanh';
-    const epochs = opt.epochs || 500;
-    const lr = opt.lr || 0.01;
-    const n = y.length, nIn = cols.length;
-    const rng = M.rng(opt.seed || 2026);
-
-    // 데이터 나누기: 테스트 20%(최종 채점용, 학습에 절대 사용 안 함)
-    //               나머지 중 15%는 검증용(언제 학습을 멈출지 고르는 데만 사용)
-    const { train: trainAll, test } = opt.split || T.split(n, 0.2, 1);
-    let train = trainAll, val = [];
-    if (opt.earlyStop !== false && trainAll.length >= 40) {
-      const k = Math.round(trainAll.length * 0.15);
-      val = trainAll.slice(0, k); train = trainAll.slice(k);
+  /** 대화 인자 → Trainer 입력 (X 행렬, y, 선체 열쇠) */
+  function prepare(args) {
+    const xv = T.numArray(args.x_values), yv = T.numArray(args.y_values);
+    if (xv && yv) {
+      if (xv.length !== yv.length) throw new DN.ToolError('x 값과 y 값의 개수가 다릅니다.');
+      return { X: xv.map((v) => [v]), y: yv, keys: null, inputs: ['x'], output: 'y', dsTitle: '대화에서 입력한 데이터', dropped: 0, cols: [xv] };
     }
+    const ds = DN.data.get(args.dataset);
+    if (args.dataset && ds.name !== DN.data.activeName) DN.data.setActive(ds.name);
+    const output = DN.data.resolveColumn(ds, args.output || args.y || ds.defaults.output);
+    let inp = args.inputs;
+    if (typeof inp === 'string') inp = inp.split(/[,，]+/).map((s) => s.trim()).filter(Boolean);
+    if (!inp || !inp.length) inp = args.x ? [args.x] : ds.defaults.inputs.filter((c) => c !== output);
+    if (!inp.length) inp = ds.numeric.filter((c) => c !== output);
+    const inputs = [...new Set(inp.map((c) => DN.data.resolveColumn(ds, c)))].filter((c) => c !== output);
+    if (!inputs.length) throw new DN.ToolError('입력으로 쓸 열이 없습니다.');
+    const group = ds.groupBy || [];
+    const sel = DN.data.select(ds, [...inputs, output, ...group]);
+    const a = sel.arrays, n = sel.n, d = inputs.length;
+    const X = M.range(n).map((i) => inputs.map((_, j) => a[j][i]));
+    const y = a[d];
+    const keys = group.length ? M.range(n).map((i) => group.map((_, g) => a[d + 1 + g][i]).join(',')) : null;
+    return { X, y, keys, inputs, output, dsTitle: ds.title, dropped: sel.dropped, cols: inputs.map((_, j) => a[j]), aliases: ds.aliases };
+  }
 
-    // Z점수 표준화 (평균과 표준편차는 학습 데이터에서만 계산)
-    const xm = cols.map((c) => M.mean(T.pick(c, train)));
-    const xs = cols.map((c) => M.std(T.pick(c, train), false) || 1);
-    const ym = M.mean(T.pick(y, train)), ys = M.std(T.pick(y, train), false) || 1;
-    const rowZ = (i) => cols.map((c, j) => (c[i] - xm[j]) / xs[j]);
-    const Xtr = train.map(rowZ), Ytr = train.map((i) => (y[i] - ym) / ys);
-    const watch = val.length ? val : test;             // 그래프에 함께 그릴 데이터
-    const Xw = watch.map(rowZ), Yw = watch.map((i) => (y[i] - ym) / ys);
-
-    const net = new MLP([nIn, ...hidden, 1], act, rng);
-    const opt2 = new Adam(net, lr);
-    const batch = Math.min(32, Xtr.length);
-    const history = [];
-    let best = { loss: Infinity, epoch: epochs, snap: null };
-    let last = performance.now();
-
-    for (let ep = 1; ep <= epochs; ep++) {
-      const order = M.shuffle(M.range(Xtr.length), rng);
-      for (let s = 0; s < order.length; s += batch) {
-        const ids = order.slice(s, s + batch);
-        opt2.step(net, net.gradients(ids.map((i) => Xtr[i]), ids.map((i) => Ytr[i])));
-      }
-      const lt = mse(net, Xtr, Ytr), lw = Xw.length ? mse(net, Xw, Yw) : lt;
-      history.push([ep, lt, lw]);
-      // 검증 손실이 가장 낮았던 시점의 가중치를 기억 (조기 종료 아이디어)
-      if (val.length && lw < best.loss) best = { loss: lw, epoch: ep, snap: net.snapshot() };
-
-      if (performance.now() - last > 40 || ep === epochs) {
+  /** 과제 2의 Trainer 로 학습 (화면이 멈추지 않게 조금씩 나눠서) */
+  async function train(cfg, ctx = {}, label = '') {
+    const tr = new window.NN.Trainer(cfg);
+    const per = Math.max(1, Math.round(cfg.epochs / 120)); // 과제 2 화면과 같은 단위로 나눠야 결과가 같다
+    let last = 0;
+    while (!tr.finished) {
+      tr.runEpochs(per);
+      if (performance.now() - last > 40 || tr.finished) {
         if (ctx.signal && ctx.signal.aborted) throw new DN.ToolError('학습을 중지했습니다.');
-        ctx.progress && ctx.progress({ frac: ep / epochs, text: `학습 ${ep}/${epochs}회 · 학습 손실 ${M.fmt(lt, 3)}${Xw.length ? ` · ${val.length ? '검증' : '테스트'} 손실 ${M.fmt(lw, 3)}` : ''}` });
+        const h = tr.hist;
+        ctx.progress && ctx.progress({ frac: tr.epoch / cfg.epochs, text: `${label}학습 ${tr.epoch.toLocaleString()} / ${cfg.epochs.toLocaleString()}번 · 학습 오차 ${M.fmt(h.train[h.train.length - 1], 3)} · 시험 오차 ${M.fmt(h.test[h.test.length - 1], 3)}` });
         await tick();
         last = performance.now();
       }
     }
-    if (best.snap) net.restore(best.snap);
-
-    const predictRaw = (vals) => net.predict(vals.map((v, j) => (v - xm[j]) / xs[j])) * ys + ym;
-    return { net, history, bestEpoch: best.epoch, earlyStopped: !!best.snap, watchLabel: val.length ? '검증 손실' : '테스트 손실', train, val, test, xm, xs, predictRaw, act, hidden, epochs, lr };
+    return tr;
   }
 
-  async function run(args, ctx = {}) {
-    let cols, y, inputs, output, dsTitle, dropped = 0;
-    const xv = T.numArray(args.x_values), yv = T.numArray(args.y_values);
-    if (xv && yv) {
-      if (xv.length !== yv.length) throw new DN.ToolError('x 값과 y 값의 개수가 다릅니다.');
-      cols = [xv]; y = yv; inputs = ['x']; output = 'y'; dsTitle = '대화에서 입력한 데이터';
-    } else {
-      const ds = DN.data.get(args.dataset);
-      if (args.dataset && ds.name !== DN.data.activeName) DN.data.setActive(ds.name);
-      output = DN.data.resolveColumn(ds, args.output || args.y || ds.defaults.output);
-      let inp = args.inputs;
-      if (typeof inp === 'string') inp = inp.split(/[,\s]+/).filter(Boolean);
-      if (!inp || !inp.length) inp = args.x ? [args.x] : ds.defaults.inputs.filter((c) => c !== output);
-      if (!inp.length) inp = ds.numeric.filter((c) => c !== output);
-      inputs = [...new Set(inp.map((c) => DN.data.resolveColumn(ds, c)))].filter((c) => c !== output);
-      if (!inputs.length) throw new DN.ToolError('입력으로 쓸 열이 없습니다.');
-      const sel = DN.data.select(ds, [...inputs, output]);
-      cols = sel.arrays.slice(0, -1); y = sel.arrays[sel.arrays.length - 1]; dropped = sel.dropped; dsTitle = ds.title;
-    }
-    T.requireN(y.length, 8, '인공신경망');
-
+  /** 인자 정리 (과제 2 화면의 선택지와 같은 범위) */
+  function options(args, hasKeys) {
     let hidden = args.hidden_layers;
     if (typeof hidden === 'string') hidden = hidden.split(/[,\s]+/).map(Number);
     if (typeof hidden === 'number') hidden = [hidden];
-    hidden = (Array.isArray(hidden) && hidden.length ? hidden : [16, 16]).map((h) => Math.max(1, Math.min(128, Math.round(Number(h)) || 16))).slice(0, 4);
-    const activation = ACT[String(args.activation || '').toLowerCase()] ? String(args.activation).toLowerCase() : 'tanh';
-    const epochs = Math.max(50, Math.min(5000, Math.round(Number(args.epochs) || 500)));
-    const lr = Math.max(1e-4, Math.min(0.5, Number(args.learning_rate) || 0.01));
+    hidden = (Array.isArray(hidden) && hidden.length ? hidden : [16, 16]).map((h) => Math.max(1, Math.min(64, Math.round(Number(h)) || 16))).slice(0, 3);
+    const act = window.NN.ACT[String(args.activation || '').toLowerCase()] ? String(args.activation).toLowerCase() : 'relu';
+    const epochs = Math.max(50, Math.min(3000, Math.round(Number(args.epochs) || 1000)));
+    const lr = Math.max(0.0005, Math.min(0.1, Number(args.learning_rate) || 0.01));
+    const wantHull = /hull|group|선체/i.test(String(args.split || ''));
+    const split = wantHull && hasKeys ? 'group' : 'random';
+    return { hidden, act, epochs, lr, split, hullIgnored: wantHull && !hasKeys };
+  }
 
-    const res = await trainNetwork(cols, y, { hidden, activation, epochs, lr }, ctx);
-    const pred = M.range(y.length).map((i) => res.predictRaw(cols.map((c) => c[i])));
-    const evalIdx = res.test.length ? res.test : res.train;
-    const yTe = T.pick(y, evalIdx), pTe = T.pick(pred, evalIdx);
-    const yTr = T.pick(y, res.train), pTr = T.pick(pred, res.train);
-    const r2Test = M.r2(yTe, pTe), rmseTest = M.rmse(yTe, pTe), r2Train = M.r2(yTr, pTr);
+  const paramCount = (net) => { let s = 0; for (let l = 1; l <= net.L; l++) s += net.W[l].length + net.b[l].length; return s; };
+  const splitLabel = (tr, split) => (split === 'group' ? `선체 단위 (처음 보는 선체 ${new Set(tr.te.map((i) => tr.cfg.keys[i])).size}척)` : '무작위 20%');
 
-    // 입력 변수 중요도 (순열 중요도): 한 열을 무작위로 섞었을 때 오차가 얼마나 커지는지
+  async function run(args, ctx = {}) {
+    const p = prepare(args);
+    T.requireN(p.y.length, 30, '인공신경망');
+    const o = options(args, !!p.keys);
+    const cfg = { X: p.X, y: p.y, keys: p.keys, hidden: o.hidden, act: o.act, lr: o.lr, epochs: o.epochs, seed: SEED, split: o.split };
+    const tr = await train(cfg, ctx);
+    const ev = tr.evaluate();
+    const structure = `입력 ${p.inputs.length} → ${o.hidden.map((h) => `은닉 ${h}`).join(' → ')} → 출력 1`;
+    const actLabel = window.NN.ACT[o.act].label;
+
+    // 입력 변수 중요도 (기말에서 추가): 시험 데이터에서 한 입력만 무작위로 섞었을 때 오차가 얼마나 커지나
     let importance = null;
-    if (inputs.length > 1) {
-      const rng = M.rng(99);
-      importance = inputs.map((name, j) => {
-        const shuffled = M.shuffle(evalIdx.map((i) => cols[j][i]), rng);
-        const p = evalIdx.map((i, k) => res.predictRaw(cols.map((c, jj) => (jj === j ? shuffled[k] : c[i]))));
-        return { label: name, value: Math.max(0, M.rmse(yTe, p) / (rmseTest || 1e-12) - 1) * 100 };
+    if (p.inputs.length > 1) {
+      const rng = M.rng(99), te = tr.te, base = ev.test.rmse || 1e-12;
+      importance = p.inputs.map((name, j) => {
+        const sh = M.shuffle(te.map((i) => p.X[i][j]), rng);
+        const pred = te.map((i, k) => tr.predictRaw(p.X[i].map((v, jj) => (jj === j ? sh[k] : v))));
+        return { label: DN.data.shortName(name), value: Math.max(0, M.rmse(ev.test.act, pred) / base - 1) * 100 };
       }).sort((a, b) => b.value - a.value);
     }
 
-    const means = Object.fromEntries(inputs.map((c, j) => [c, M.mean(cols[j])]));
+    const means = Object.fromEntries(p.inputs.map((c, j) => [c, M.mean(p.cols[j])]));
     T.models.neural = {
-      kind: 'neural', label: '인공신경망', inputs, output, means,
-      ranges: Object.fromEntries(inputs.map((c, j) => [c, [M.min(cols[j]), M.max(cols[j])]])),
-      predict: (o) => res.predictRaw(inputs.map((c) => (o[c] !== undefined ? o[c] : means[c]))),
+      kind: 'neural', label: '인공신경망', aliases: p.aliases, inputs: p.inputs, output: p.output, means,
+      ranges: Object.fromEntries(p.inputs.map((c, j) => [c, [M.min(p.cols[j]), M.max(p.cols[j])]])),
+      predict: (obj) => tr.predictRaw(p.inputs.map((c) => (obj[c] !== undefined ? obj[c] : means[c]))),
     };
     T.models.latest = 'neural';
 
-    const structure = `입력 ${inputs.length} → ${hidden.map((h) => `은닉 ${h}`).join(' → ')} → 출력 1`;
-    const hist = res.history.filter((_, i) => i % Math.ceil(res.history.length / 300) === 0 || i === res.history.length - 1);
+    const models = [{ label: '인공신경망', test: ev.test, train: ev.train }, ...tr.baselines];
+    const best = [...models].sort((a, b) => a.test.rmse - b.test.rmse)[0];
+    const h = tr.hist, stepN = Math.max(1, Math.ceil(h.epoch.length / 300));
+    const hi = h.epoch.map((e, i) => i).filter((i) => i % stepN === 0 || i === h.epoch.length - 1);
     const blocks = [
-      { type: 'equation', text: structure, note: `활성화 함수 ${ACT[activation].name} · 가중치와 편향 ${res.net.paramCount}개 · 학습률 ${lr} · ${epochs}회 학습` },
-      T.metrics([['R² (테스트)', M.fmt(r2Test, 4)], ['RMSE (테스트)', M.fmt(rmseTest, 4)], ['R² (학습)', M.fmt(r2Train, 4)], ['학습/검증/테스트', `${res.train.length} / ${res.val.length} / ${res.test.length}개`]]),
-      { type: 'chart', caption: res.earlyStopped ? `검증 손실이 가장 낮았던 ${res.bestEpoch}회차의 가중치를 최종 모델로 사용했습니다 (조기 종료). 테스트 데이터는 학습에 쓰지 않고 마지막 채점에만 썼습니다.` : '데이터가 적어 검증 세트 없이 끝까지 학습했습니다.', svg: CH.xy({
-        title: '학습 곡선 (손실이 줄어드는 과정)', xLabel: '학습 횟수 (epoch)', yLabel: '손실 MSE (로그 눈금)', yLog: true,
+      { type: 'equation', text: structure, note: `활성화 함수 ${actLabel} · 가중치와 편향 ${paramCount(tr.net)}개 · 학습 ${o.epochs.toLocaleString()}번 · 학습 속도 ${o.lr} · 시험 데이터 ${splitLabel(tr, o.split)}` },
+      T.metrics([['R² (시험)', M.fmt(ev.test.r2, 4)], ['RMSE (시험)', M.fmt(ev.test.rmse, 4)], ['R² (학습)', M.fmt(ev.train.r2, 4)], ['학습 / 시험', `${tr.tr.length} / ${tr.te.length}개`]]),
+      { type: 'chart', caption: '시험 오차가 학습 오차와 함께 줄어들면 잘 배우는 중이고, 시험 오차만 다시 올라가면 과적합입니다.', svg: CH.xy({
+        title: '학습 곡선 (과제 2 Trainer)', xLabel: '학습 횟수 (epoch)', yLabel: '오차 MSE (로그 눈금)', yLog: true,
         series: [
-          { type: 'line', points: hist.map(([e, a]) => [e, a]), color: CH.colors.sea, label: '학습 손실' },
-          ...(res.val.length || res.test.length ? [{ type: 'line', points: hist.map(([e, , b]) => [e, b]), color: CH.colors.hull, dash: '6 4', label: res.watchLabel }] : []),
+          { type: 'line', points: hi.map((i) => [h.epoch[i], h.train[i]]), color: CH.colors.sea, label: '학습 데이터 오차' },
+          { type: 'line', points: hi.map((i) => [h.epoch[i], h.test[i]]), color: CH.colors.hull, dash: '6 4', label: '시험 데이터 오차' },
         ],
       }) },
     ];
-    if (inputs.length === 1) {
-      const x = cols[0];
-      blocks.push({ type: 'chart', caption: dsTitle, svg: CH.xy({
-        title: `신경망 예측 곡선: ${output} vs ${inputs[0]}`, xLabel: inputs[0], yLabel: output,
+    if (p.inputs.length === 1) {
+      const x = p.cols[0];
+      blocks.push({ type: 'chart', caption: p.dsTitle, svg: CH.xy({
+        title: `신경망 예측 곡선: ${DN.data.shortName(p.output)} vs ${DN.data.shortName(p.inputs[0])}`, xLabel: p.inputs[0], yLabel: p.output,
         series: [
-          { type: 'line', points: T.curve((v) => res.predictRaw([v]), M.min(x), M.max(x)), color: CH.colors.hull, label: '신경망 예측' },
-          { type: 'scatter', points: [...res.train, ...res.val].map((i) => [x[i], y[i]]), color: CH.colors.ink, label: '학습 데이터' },
-          { type: 'scatter', points: res.test.map((i) => [x[i], y[i]]), color: CH.colors.hull, hollow: true, label: '테스트 데이터' },
+          { type: 'line', points: T.curve((v) => tr.predictRaw([v]), M.min(x), M.max(x)), color: CH.colors.hull, label: '신경망 예측' },
+          { type: 'scatter', points: tr.tr.map((i) => [p.X[i][0], p.y[i]]), color: CH.colors.ink, size: 3, label: '학습 데이터' },
+          { type: 'scatter', points: tr.te.map((i) => [p.X[i][0], p.y[i]]), color: CH.colors.hull, hollow: true, label: '시험 데이터' },
         ],
       }) });
     } else {
-      const lo = Math.min(M.min(y), M.min(pred)), hi = Math.max(M.max(y), M.max(pred));
+      const all = [...ev.train.act, ...ev.test.act, ...ev.train.pred, ...ev.test.pred];
+      const lo = M.min(all), hiV = M.max(all);
       blocks.push({ type: 'chart', caption: '점이 대각선에 가까울수록 정확한 예측입니다.', svg: CH.xy({
-        title: `실제값 vs 예측값 (${output})`, xLabel: `실제 ${output}`, yLabel: `예측 ${output}`,
+        title: `실제값 vs 예측값 (${DN.data.shortName(p.output)})`, xLabel: `실제 ${p.output}`, yLabel: `예측 ${p.output}`,
         series: [
-          { type: 'line', points: [[lo, lo], [hi, hi]], color: CH.colors.steel, dash: '4 4', width: 1.4, label: '완벽한 예측' },
-          { type: 'scatter', points: [...res.train, ...res.val].map((i) => [y[i], pred[i]]), color: CH.colors.ink, label: '학습 데이터' },
-          { type: 'scatter', points: res.test.map((i) => [y[i], pred[i]]), color: CH.colors.hull, hollow: true, label: '테스트 데이터' },
+          { type: 'line', points: [[lo, lo], [hiV, hiV]], color: CH.colors.steel, dash: '4 4', width: 1.4, label: '완벽한 예측' },
+          { type: 'scatter', points: ev.train.act.map((a, i) => [a, ev.train.pred[i]]), color: CH.colors.ink, size: 3, label: '학습 데이터' },
+          { type: 'scatter', points: ev.test.act.map((a, i) => [a, ev.test.pred[i]]), color: CH.colors.hull, hollow: true, label: '시험 데이터' },
         ],
       }) });
-      blocks.push({ type: 'chart', caption: '해당 입력을 무작위로 섞었을 때 테스트 오차가 늘어난 비율. 클수록 예측에 중요한 변수입니다.', svg: CH.hbars({
+    }
+    blocks.push({ type: 'table', head: ['같은 시험 데이터로 비교', '시험 R²', '시험 RMSE', ''], rows: models.map((m) => [m.label, M.fmt(m.test.r2, 4), M.fmt(m.test.rmse, 4), m === best ? '선택' : '']) });
+    if (importance) {
+      blocks.push({ type: 'chart', caption: '해당 입력을 무작위로 섞었을 때 시험 오차가 늘어난 비율. 클수록 예측에 중요한 변수입니다 (기말 과제에서 추가).', svg: CH.hbars({
         title: '입력 변수 중요도', items: importance.map((d) => ({ ...d, text: `+${M.fmt(d.value, 3)}%` })),
       }) });
     }
+    if (o.hullIgnored) blocks.push({ type: 'note', text: '이 데이터에는 선체 구분 정보가 없어 무작위 20%로 시험했습니다.' });
 
     return {
       title: '인공신경망 · ' + structure,
+      source: '과제 2 코드 · nn.js Trainer',
       forLLM: {
-        model: 'neural_network_mlp', data: dsTitle, inputs, output, structure, activation: ACT[activation].name,
-        parameters: res.net.paramCount, epochs, learning_rate: lr, best_epoch: res.bestEpoch,
-        n_train: res.train.length, n_validation: res.val.length, n_test: res.test.length, early_stopped: res.earlyStopped,
-        r2_test: M.round(r2Test, 4), rmse_test: M.round(rmseTest, 4), r2_train: M.round(r2Train, 4),
-        overfitting_suspected: r2Train - r2Test > 0.1,
+        model: 'neural_network_mlp', engine: '과제 2 nn.js (MLP + Adam, Trainer)', data: p.dsTitle, inputs: p.inputs, output: p.output,
+        structure, activation: actLabel, parameters: paramCount(tr.net), epochs: o.epochs, learning_rate: o.lr,
+        test_split: splitLabel(tr, o.split), n_train: tr.tr.length, n_test: tr.te.length,
+        r2_test: M.round(ev.test.r2, 4), rmse_test: M.round(ev.test.rmse, 4), r2_train: M.round(ev.train.r2, 4),
+        comparison_same_test_data: models.map((m) => ({ model: m.label, r2_test: M.round(m.test.r2, 4), rmse_test: M.round(m.test.rmse, 4) })),
+        best_model: best.label,
         input_importance_percent: importance ? Object.fromEntries(importance.map((d) => [d.label, M.round(d.value, 3)])) : undefined,
-        dropped_rows: dropped,
+        dropped_rows: p.dropped,
       },
       blocks,
-      text: `**${inputs.join(', ')} → ${output}** 를 예측하는 인공신경망을 학습했습니다.\n\n- 구조: ${structure} (활성화 함수 ${ACT[activation].name}, 가중치·편향 ${res.net.paramCount}개)\n- 테스트 데이터(학습에 안 쓴 ${res.test.length}개) R² = **${M.fmt(r2Test, 4)}**, RMSE = ${M.fmt(rmseTest, 4)}\n- 학습 R² = ${M.fmt(r2Train, 4)} ${r2Train - r2Test > 0.1 ? '→ 학습 성능이 테스트보다 훨씬 좋아 **과적합 의심**' : '→ 학습과 테스트 성능이 비슷해 과적합은 크지 않습니다'}${importance ? `\n- 가장 중요한 입력: **${importance[0].label}** (섞으면 오차 +${M.fmt(importance[0].value, 3)}%)` : ''}`,
+      text: `과제 2에서 만든 신경망 코드로 **${p.inputs.map(DN.data.shortName).join(', ')} → ${DN.data.shortName(p.output)}** 예측 모델을 학습했습니다.\n\n- 구조: ${structure} (활성화 함수 ${actLabel})\n- 시험 데이터(${splitLabel(tr, o.split)}) R² = **${M.fmt(ev.test.r2, 4)}**, RMSE = ${M.fmt(ev.test.rmse, 4)}\n- 같은 시험 데이터에서 가장 정확한 모델: **${best.label}**${importance ? `\n- 가장 중요한 입력: **${importance[0].label}**` : ''}`,
     };
   }
 
   T.register({
     name: 'neural_network',
     label: '인공신경망',
-    train: trainNetwork, MLP, ACT,
+    prepare, train, options, splitLabel,
     schema: {
-      description: '인공신경망(MLP) 회귀. 입력 열 여러 개로 출력 열 하나를 예측하도록 학습하고 학습 곡선, 예측 정확도, 입력 변수 중요도를 보여준다.',
+      description: '과제 2의 신경망 코드(nn.js)로 다층 퍼셉트론을 학습한다. 여러 입력 열로 출력 열을 예측하고, 학습 곡선, 예측 vs 실제, 직선·3차 곡선·선형회귀와의 비교, 입력 변수 중요도를 보여준다. split=hull이면 처음 보는 선체로 시험한다.',
       parameters: {
         type: 'object',
         properties: {
           dataset: { type: 'string', description: '데이터 이름. 생략하면 현재 데이터' },
           inputs: { type: 'array', items: { type: 'string' }, description: '입력 열 이름 목록. 생략하면 출력 열을 뺀 모든 숫자 열' },
           output: { type: 'string', description: '예측할 출력 열 이름' },
-          hidden_layers: { type: 'array', items: { type: 'integer' }, description: '은닉층별 뉴런 수. 기본 [16,16]' },
-          activation: { type: 'string', enum: ['relu', 'tanh', 'sigmoid'], description: '활성화 함수. 기본 tanh' },
-          epochs: { type: 'integer', description: '학습 횟수 50~5000. 기본 500' },
-          learning_rate: { type: 'number', description: '학습률. 기본 0.01' },
+          hidden_layers: { type: 'array', items: { type: 'integer' }, description: '은닉층별 노드 수 (1~3층, 4/8/16/32 등). 기본 [16,16]' },
+          activation: { type: 'string', enum: ['relu', 'tanh', 'sigmoid'], description: '활성화 함수. 기본 relu' },
+          epochs: { type: 'integer', description: '학습 횟수. 기본 1000' },
+          learning_rate: { type: 'number', description: '학습 속도. 기본 0.01' },
+          split: { type: 'string', enum: ['random', 'hull'], description: '시험 데이터: random(무작위 20%) 또는 hull(선체 단위, 처음 보는 선체로 평가)' },
         },
       },
     },

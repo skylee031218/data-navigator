@@ -27,11 +27,10 @@
   };
 
   const root = () => L.config.baseUrl.replace(/\/+$/, '');
-  const apiRoot = () => root().replace(/\/v1$/, '');
-
+  
   function connectionError() {
     const page = location.protocol === 'https:' ? ' 웹사이트(https)에서 열었다면 브라우저가 묻는 "로컬 네트워크 접근"을 허용해 주세요.' : '';
-    return new LLMError(`LM Studio 서버(${root()})에 연결할 수 없습니다. LM Studio의 Developer 탭에서 서버를 켜고(Start Server), 서버 설정에서 CORS를 켰는지 확인하세요.${page}`, 'connection');
+    return new LLMError(`LM Studio 서버(${root()})에 연결할 수 없습니다. LM Studio에서 서버와 CORS를 켰는지 확인하세요 (Bionic: 설정 → Local Model API, 예전 버전: Developer 탭). 1234·1235 포트는 자동으로 찾아봤습니다.${page}`, 'connection');
   }
 
   async function fetchJSON(url, ms) {
@@ -44,28 +43,42 @@
     } finally { clearTimeout(timer); }
   }
 
-  /** 모델 목록 가져오기 (메모리에 '로드된' 모델을 앞으로) */
-  L.listModels = async () => {
+  /** 한 주소에서 모델 목록 가져오기 (메모리에 '로드된' 모델을 앞으로) */
+  async function listAt(base) {
+    const r = base.replace(/\/+$/, ''), api = r.replace(/\/v1$/, '');
+    let list = null;
     try {
-      let list = null;
-      try {
-        // LM Studio 전용 API: 로드 여부(state)까지 알려준다
-        const j = await fetchJSON(apiRoot() + '/api/v0/models', 4000);
-        list = (j.data || []).filter((m) => m.type !== 'embeddings').map((m) => ({ id: m.id, loaded: m.state === 'loaded' }));
-      } catch (e) { /* 일반 OpenAI 호환 목록으로 대체 */ }
-      if (!list) {
-        const j = await fetchJSON(root() + '/models', 4000);
-        list = (j.data || []).map((m) => ({ id: m.id, loaded: false })).filter((m) => !/embed/i.test(m.id));
-      }
-      list.sort((a, b) => b.loaded - a.loaded);
-      L.models = list;
-      L.connected = true;
-      if (!L.config.model || !list.some((m) => m.id === L.config.model)) L.config.model = (list.find((m) => m.loaded) || list[0] || {}).id || '';
-      return list;
-    } catch (e) {
-      L.connected = false;
-      throw connectionError();
+      // LM Studio 전용 API: 로드 여부(state)까지 알려준다
+      const j = await fetchJSON(api + '/api/v0/models', 3000);
+      list = (j.data || []).filter((m) => m.type !== 'embeddings').map((m) => ({ id: m.id, loaded: m.state === 'loaded' }));
+    } catch (e) { /* 일반 OpenAI 호환 목록으로 대체 */ }
+    if (!list) {
+      const j = await fetchJSON(r + '/models', 3000);
+      list = (j.data || []).map((m) => ({ id: m.id, loaded: false })).filter((m) => !/embed/i.test(m.id));
     }
+    return list;
+  }
+
+  /**
+   * 모델 목록 가져오기. 적어 둔 주소가 안 되면 LM Studio가 자주 쓰는
+   * 1234, 1235 포트를 차례로 찾아본다 (과제 3 llm-chat.html 과 같은 방식).
+   */
+  L.listModels = async () => {
+    const tried = [L.config.baseUrl, 'http://localhost:1234/v1', 'http://localhost:1235/v1', 'http://127.0.0.1:1234/v1', 'http://127.0.0.1:1235/v1']
+      .map((u) => u.replace(/\/+$/, '')).filter((u, i, a) => u && a.indexOf(u) === i);
+    for (const base of tried) {
+      try {
+        const list = await listAt(base);
+        list.sort((a, b) => b.loaded - a.loaded);
+        L.models = list;
+        L.connected = true;
+        L.config.baseUrl = base;
+        if (!L.config.model || !list.some((m) => m.id === L.config.model)) L.config.model = (list.find((m) => m.loaded) || list[0] || {}).id || '';
+        return list;
+      } catch (e) { /* 다음 주소 시도 */ }
+    }
+    L.connected = false;
+    throw connectionError();
   };
 
   /** <think>…</think> (추론 모델의 생각 과정)과 실제 답변 분리 */

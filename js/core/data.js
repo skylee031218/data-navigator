@@ -1,10 +1,10 @@
 /* =====================================================================
- * data.js — 데이터 관리 (예시 데이터, CSV 불러오기, 열 찾기)
+ * data.js — 데이터 관리 (UCI 요트 데이터, CSV 불러오기, 열 찾기)
  * ---------------------------------------------------------------------
  * 데이터는 "열(column) 이름 → 값 배열" 형태로 저장한다.
  *   예) { '선속_knot': [10, 10.5, ...], '동력_kW': [2600, ...] }
- * 예시 데이터 3종은 조선해양 공식(배수량 식, 어드미럴티 계수 식)에
- * 잡음을 더해 생성한 '연습용' 데이터다. 실제 공공데이터는 CSV로 불러온다.
+ * 기본 데이터는 과제 1·2에서 쓴 UCI Yacht Hydrodynamics 공공데이터이고,
+ * 다른 데이터는 CSV 파일이나 엑셀 표 붙여넣기로 불러온다.
  * ===================================================================== */
 (function (DN) {
   'use strict';
@@ -61,6 +61,8 @@
     if (name === undefined || name === null || name === '') return null;
     const cols = ds.columns;
     if (cols.includes(name)) return name;
+    const alias = ds.aliases && Object.entries(ds.aliases).find(([a]) => a.toLowerCase() === String(name).replace(/\s/g, '').toLowerCase());
+    if (alias) return alias[1];
     const norm = (s) => String(s).toLowerCase().replace(/\(.*?\)|\[.*?\]/g, '').replace(/[\s_\-]/g, '');
     const target = norm(name);
     let hit = cols.find((c) => c.toLowerCase() === String(name).toLowerCase())
@@ -168,79 +170,43 @@
   };
 
   /* ---------------------------------------------------------------
-   * 예시 데이터 (조선해양 공식 + 정규분포 잡음, seed 고정)
+   * 기본 데이터: UCI Yacht Hydrodynamics (과제 1·2에서 쓴 공공데이터)
+   *   22개 선체 × 14개 속도 = 308행
+   *   과제 2 nn.js 의 parseTextTable() 로 읽는다 (열 이름도 과제 때 정한 YACHT_COLS)
    * ------------------------------------------------------------- */
-  function sampleDraft() {
-    // 배수량 Δ = ρ·L·B·T·Cb  (ρ=1.025 t/m³)  →  흘수 T에 대해 '선형'
-    const rng = M.rng(7), L = 180, B = 30, Cb = 0.78;
-    const T = [], disp = [];
-    for (let i = 0; i < 24; i++) {
-      const t = 5 + i * 0.3 + (rng() - 0.5) * 0.12;
-      T.push(Number(t.toFixed(2)));
-      disp.push(Math.round(1.025 * L * B * t * Cb * (1 + 0.015 * M.randn(rng))));
-    }
-    return D.make({
-      name: 'ship_draft', title: '흘수-배수량 (예시)',
-      description: '길이 180 m, 폭 30 m, 방형계수 0.78인 선박의 흘수별 배수량. 배수량 = 1.025 × L × B × T × Cb 에 ±1.5% 잡음을 더한 연습용 데이터입니다.',
-      source: '배수량 공식으로 생성한 예시 데이터',
-      columns: ['흘수_m', '배수량_t'], data: { '흘수_m': T, '배수량_t': disp },
-      defaults: { x: '흘수_m', y: '배수량_t' },
+  function yacht() {
+    const t = DN.NN_PARSE(DN.YACHT_RAW);
+    const data = {};
+    t.columns.forEach((c, j) => { data[c] = t.rows.map((r) => Number(r[j])); });
+    const [lcb, cp, ld, bt, lb, fr, rr] = t.columns;
+    const ds = D.make({
+      name: 'yacht', title: '요트 선체 저항 (UCI 공공데이터)',
+      description: '델프트 공대 수조 실험 데이터. 선체 22척의 모양 값 5개(부심위치, 주형계수, 길이-배수량비, 폭-흘수비, 길이-폭비)와 속도(Froude 수)에 따른 물의 저항(잉여저항). 과제 1·2에서 사용한 원본 파일입니다.',
+      source: 'UCI Machine Learning Repository · Yacht Hydrodynamics',
+      columns: t.columns, data,
+      defaults: { x: fr, y: rr, output: rr, inputs: [lcb, cp, ld, bt, lb, fr] },
     });
-  }
-
-  function sampleSpeed() {
-    // 소요동력 P ≈ P0 + k·V³  →  선속 V에 대해 '비선형(3차)'
-    const rng = M.rng(11);
-    const V = [], P = [];
-    for (let i = 0; i < 25; i++) {
-      const v = 10 + i * 0.5;
-      V.push(v);
-      P.push(Math.round((300 + 2.3 * v ** 3) * (1 + 0.04 * M.randn(rng))));
-    }
-    return D.make({
-      name: 'ship_speed', title: '선속-소요동력 (예시)',
-      description: '선속(knot)에 따른 주기관 소요동력(kW). 저항이 속도의 약 2~3제곱에 비례하므로 동력은 속도의 약 3제곱에 비례합니다. ±4% 잡음을 더한 연습용 데이터입니다.',
-      source: '동력 ∝ V³ 관계로 생성한 예시 데이터',
-      columns: ['선속_knot', '동력_kW'], data: { '선속_knot': V, '동력_kW': P },
-      defaults: { x: '선속_knot', y: '동력_kW' },
-    });
-  }
-
-  function sampleFleet() {
-    // 어드미럴티 계수 식: P = Δ^(2/3) · V³ / C  →  입력 5개, '고차원 비선형'
-    const rng = M.rng(23);
-    const cols = { '길이_m': [], '폭_m': [], '흘수_m': [], '방형계수': [], '선속_knot': [], '동력_kW': [] };
-    for (let i = 0; i < 300; i++) {
-      const L = 100 + rng() * 200;
-      const B = L / (5.6 + rng() * 1.6);
-      const T = B / (2.4 + rng() * 0.8);
-      const Cb = 0.58 + rng() * 0.27;
-      const V = 12 + rng() * 12;
-      const disp = 1.025 * L * B * T * Cb;
-      const C = 480 * (1 + 0.05 * M.randn(rng));
-      const P = disp ** (2 / 3) * V ** 3 / C;
-      cols['길이_m'].push(Number(L.toFixed(1)));
-      cols['폭_m'].push(Number(B.toFixed(1)));
-      cols['흘수_m'].push(Number(T.toFixed(2)));
-      cols['방형계수'].push(Number(Cb.toFixed(3)));
-      cols['선속_knot'].push(Number(V.toFixed(1)));
-      cols['동력_kW'].push(Math.round(P));
-    }
-    return D.make({
-      name: 'ship_fleet', title: '선박 제원-동력 (예시, 다변수)',
-      description: '선박 300척의 길이·폭·흘수·방형계수·선속(입력 5개)과 소요동력. 어드미럴티 계수 식 P = Δ^(2/3)·V³/C 에 ±5% 잡음을 더한 연습용 데이터로, 인공신경망 실습에 맞습니다.',
-      source: '어드미럴티 계수 식으로 생성한 예시 데이터',
-      columns: Object.keys(cols), data: cols,
-      defaults: { x: '선속_knot', y: '동력_kW', output: '동력_kW', inputs: ['길이_m', '폭_m', '흘수_m', '방형계수', '선속_knot'] },
-    });
+    ds.groupBy = [lcb, cp, ld, bt, lb];   // 같은 선체를 묶는 열 (선체 단위 평가용)
+    ds.aliases = {
+      '속도': fr, 'froude': fr, '프루드': fr, '선속': fr,
+      '저항': rr, 'resistance': rr, '잉여저항': rr,
+      'lcb': lcb, '부심': lcb, 'cp': cp, '주형': cp,
+      '배수량비': ld, '흘수비': bt, '길이폭비': lb,
+    };
+    return ds;
   }
 
   D.loadSamples = () => {
-    D.add(sampleDraft());
-    D.add(sampleSpeed());
-    D.add(sampleFleet());
-    D.activeName = 'ship_speed';
-    D.emit();
+    D.add(yacht(), true);
+  };
+
+  /** 화면·대화용 짧은 이름: '배의 속도(Froude)' → '배의 속도', '동력_kW' → '동력' */
+  D.shortName = (col) => String(col).replace(/\(.*?\)|\[.*?\]/g, '').split('_')[0].trim() || String(col);
+  /** 사용자가 대화에서 이 열을 부를 수 있는 말들 (공백 제거, 소문자) */
+  D.keysOf = (ds, col) => {
+    const base = D.shortName(col).replace(/\s/g, '').toLowerCase();
+    const al = Object.entries(ds.aliases || {}).filter(([, c]) => c === col).map(([a]) => a.toLowerCase());
+    return [...new Set([base, ...al])].filter((k) => k.length >= 2);
   };
 
   DN.data = D;

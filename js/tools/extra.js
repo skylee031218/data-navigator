@@ -2,7 +2,7 @@
  * tools/extra.js — 세 프로그램을 묶어 쓰는 보조 도구
  *   describe_data   : 기초 통계량 (평균·분산·표준편차·정규분포 확인)
  *   predict         : 마지막으로 학습한 모델로 새 값 예측
- *   compare_models  : 선형 vs 비선형 vs 신경망 성능 비교
+ *   compare_models  : 직선 · 3차 곡선 · 선형회귀 · 신경망 비교 (과제 2 Trainer 사용)
  * ===================================================================== */
 (function (DN) {
   'use strict';
@@ -84,7 +84,7 @@
     if (typeof inputsObj === 'string') { try { inputsObj = JSON.parse(inputsObj); } catch (e) { inputsObj = null; } }
     const xs = T.numArray(args.x_values);
     if (inputsObj && typeof inputsObj === 'object' && !Array.isArray(inputsObj) && Object.keys(inputsObj).length) {
-      const fake = { columns: m.inputs, title: m.label };
+      const fake = { columns: m.inputs, title: m.label, aliases: m.aliases };
       const o = {};
       for (const [k, v] of Object.entries(inputsObj)) o[DN.data.resolveColumn(fake, k)] = Number(v);
       rows.push(o);
@@ -112,47 +112,46 @@
     };
   }
 
-  /* ------------------------------------------------------------ 모델 비교 */
+  /* ------------------------------------------------------------ 모델 비교 (과제 2 Trainer 의 비교 모델 사용) */
   async function compare(args, ctx = {}) {
-    const { x, y, xName, yName, dsTitle } = T.getXY(args);
-    T.requireN(x.length, 12, '모델 비교');
-    const { train, test } = T.split(x.length, 0.25, 5);
-    const xtr = T.pick(x, train), ytr = T.pick(y, train), xte = T.pick(x, test), yte = T.pick(y, test);
+    const NNT = T.neural_network;
+    const p = NNT.prepare(args);
+    T.requireN(p.y.length, 30, '모델 비교');
+    const o = NNT.options(args, !!p.keys);
+    const s = String(args.split || '').toLowerCase();
+    const modes = /hull|group|선체/.test(s) && p.keys ? ['group'] : /random|무작위/.test(s) || !p.keys ? ['random'] : ['random', 'group'];
+    const short = (m) => (m === 'group' ? '선체 단위' : '무작위 20%');
 
-    ctx.progress && ctx.progress({ frac: 0.05, text: '선형회귀 계산 중' });
-    const lin = T.linear_regression.fit(xtr, ytr);
-    ctx.progress && ctx.progress({ frac: 0.15, text: '비선형회귀 차수 선택 중' });
-    const nl = T.nonlinear_regression.autoSelect(xtr, ytr, { minDegree: 2 }).chosen; // 비선형만 후보로
-    const nn = await T.neural_network.train([xtr], ytr, { hidden: [16, 16], activation: 'tanh', epochs: 1200, lr: 0.01, split: { train: M.range(xtr.length), test: [] } }, {
-      signal: ctx.signal,
-      progress: (p) => ctx.progress && ctx.progress({ frac: 0.2 + 0.8 * p.frac, text: '신경망 ' + p.text }),
-    });
-    const models = [
-      { label: '선형회귀', f: lin.predict, color: CH.colors.steel, dash: '6 4', eq: `y = ${M.fmt(lin.a, 4)}x ${lin.b < 0 ? '−' : '+'} ${M.fmt(Math.abs(lin.b), 4)}` },
-      { label: `비선형 (${nl.label})`, f: nl.predict, color: CH.colors.sea, eq: nl.equation },
-      { label: '인공신경망', f: (v) => nn.predictRaw([v]), color: CH.colors.hull, eq: '16-16 tanh MLP' },
-    ].map((m) => ({ ...m, r2: M.r2(yte, xte.map(m.f)), rmse: M.rmse(yte, xte.map(m.f)), r2Train: M.r2(ytr, xtr.map(m.f)) }));
-    const best = [...models].sort((a, b) => a.rmse - b.rmse)[0];
+    const results = [];
+    for (let k = 0; k < modes.length; k++) {
+      const cfg = { X: p.X, y: p.y, keys: p.keys, hidden: o.hidden, act: o.act, lr: o.lr, epochs: o.epochs, seed: 42, split: modes[k] };
+      const tr = await NNT.train(cfg, {
+        signal: ctx.signal,
+        progress: (pr) => ctx.progress && ctx.progress({ frac: (k + pr.frac) / modes.length, text: `[${short(modes[k])}] ${pr.text}` }),
+      });
+      const ev = tr.evaluate();
+      const models = [{ label: '인공신경망', test: ev.test }, ...tr.baselines];
+      results.push({ mode: modes[k], label: NNT.splitLabel(tr, modes[k]), models, best: [...models].sort((a, b) => a.test.rmse - b.test.rmse)[0] });
+    }
+    const changed = results.length > 1 && results[0].best.label !== results[1].best.label;
 
     return {
-      title: `모델 비교 · ${yName} vs ${xName}`,
+      title: `모델 비교 · ${DN.data.shortName(p.output)} 예측`,
+      source: '과제 1·2 코드 · nn.js Trainer',
       forLLM: {
-        data: dsTitle, x: xName, y: yName, n_train: train.length, n_test: test.length,
-        results: models.map((m) => ({ model: m.label, equation: m.eq, r2_test: M.round(m.r2, 4), rmse_test: M.round(m.rmse, 4), r2_train: M.round(m.r2Train, 4) })),
-        best_model: best.label,
+        data: p.dsTitle, inputs: p.inputs, output: p.output,
+        results: results.map((r) => ({ test_split: r.label, best: r.best.label, models: r.models.map((m) => ({ model: m.label, r2_test: M.round(m.test.r2, 4), rmse_test: M.round(m.test.rmse, 4) })) })),
+        conclusion_changes_with_split: changed,
       },
       blocks: [
-        { type: 'table', head: ['모델', '검증 R²', '검증 RMSE', '학습 R²'], rows: models.map((m) => [m.label + (m === best ? ' ★' : ''), M.fmt(m.r2, 4), M.fmt(m.rmse, 4), M.fmt(m.r2Train, 4)]) },
-        { type: 'chart', caption: `같은 학습 데이터(${train.length}개)로 만들고, 처음 보는 검증 데이터(${test.length}개)로 채점했습니다.`, svg: CH.xy({
-          title: '세 모델 비교', xLabel: xName, yLabel: yName,
-          series: [
-            ...models.map((m) => ({ type: 'line', points: T.curve(m.f, M.min(x), M.max(x)), color: m.color, dash: m.dash, label: m.label })),
-            { type: 'scatter', points: xtr.map((v, i) => [v, ytr[i]]), color: CH.colors.ink, size: 3, label: '학습 데이터' },
-            { type: 'scatter', points: xte.map((v, i) => [v, yte[i]]), color: CH.colors.hull, hollow: true, size: 4, label: '검증 데이터' },
-          ],
+        { type: 'table', head: ['시험 데이터', '모델', '시험 R²', '시험 RMSE', ''], rows: results.flatMap((r) => r.models.map((m) => [short(r.mode), m.label, M.fmt(m.test.r2, 4), M.fmt(m.test.rmse, 4), m === r.best ? '선택' : ''])) },
+        { type: 'chart', caption: `모든 모델을 같은 학습 데이터로 만들고, 같은 시험 데이터로 채점했습니다. ${results.map((r) => r.label).join(' / ')}`, svg: CH.hbars({
+          title: '시험 R² 비교 (1에 가까울수록 정확)',
+          items: results.flatMap((r) => r.models.map((m) => ({ label: `${m.label.replace(/ \(.*\)/, '')} · ${short(r.mode)}`.slice(0, 22), value: Math.max(0, m.test.r2), text: `R² ${M.fmt(m.test.r2, 3)}` }))),
         }) },
+        ...(changed ? [{ type: 'note', text: `시험 방법에 따라 가장 좋은 모델이 달라졌습니다: 무작위 20%에서는 ${results[0].best.label}, 처음 보는 선체에서는 ${results[1].best.label}.` }] : []),
       ],
-      text: `같은 데이터로 세 모델을 비교했습니다 (검증 데이터 ${test.length}개 기준).\n\n${models.map((m) => `- ${m.label}: R² ${M.fmt(m.r2, 4)}, RMSE ${M.fmt(m.rmse, 4)}`).join('\n')}\n\n가장 정확한 모델은 **${best.label}** 입니다.`,
+      text: `같은 데이터로 모델 4개(직선, 3차 곡선, 입력 전체 선형회귀, 인공신경망)를 비교했습니다.\n\n${results.map((r) => `- **${r.label}**: 가장 정확한 모델은 **${r.best.label}** (시험 R² ${M.fmt(r.best.test.r2, 4)})`).join('\n')}${changed ? '\n\n시험 방법에 따라 결론이 달라집니다. 처음 보는 선체에서는 단순한 모델이 더 안정적일 수 있습니다.' : ''}`,
     };
   }
 
@@ -185,8 +184,16 @@
     name: 'compare_models',
     label: '모델 비교',
     schema: {
-      description: '같은 x, y 데이터로 선형회귀, 비선형회귀, 인공신경망을 모두 학습해 검증 데이터 정확도를 비교한다.',
-      parameters: { type: 'object', properties: { dataset: { type: 'string' }, x: { type: 'string', description: '독립변수 열' }, y: { type: 'string', description: '종속변수 열' } } },
+      description: '과제 2의 비교 기능으로 직선(입력 1개), 3차 곡선(입력 1개), 입력 전체 선형회귀, 인공신경망 4개 모델을 같은 시험 데이터로 비교한다. 요트 데이터는 무작위 20%와 선체 단위 두 가지 시험 방법을 모두 보여준다.',
+      parameters: {
+        type: 'object',
+        properties: {
+          dataset: { type: 'string' },
+          output: { type: 'string', description: '예측할 출력 열' },
+          inputs: { type: 'array', items: { type: 'string' }, description: '입력 열 목록. 생략하면 전부' },
+          split: { type: 'string', enum: ['both', 'random', 'hull'], description: '시험 방법. 기본 both' },
+        },
+      },
     },
     run: compare,
   });

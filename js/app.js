@@ -175,6 +175,7 @@
           result(res) {
             if (prog) prog.remove();
             head.querySelector('b').textContent = res.title || label;
+            if (res.source) head.querySelector('code').insertAdjacentHTML('beforebegin', `<span class="src">${esc(res.source)}</span>`);
             card.append(renderBlocks(res.blocks));
             scrollDown();
           },
@@ -233,17 +234,19 @@
   }
 
   /* ------------------------------------------------------------ 첫 화면 */
+  const PREV = 'https://skylee031218.github.io/regression-analyzer/';
   function renderWelcome() {
     const ds = DN.data.active();
     const w = el('section', 'welcome');
     w.innerHTML = `
       <h2>무엇을 분석할까요?</h2>
-      <p>채팅으로 요청하면 LLM이 알맞은 프로그램을 골라 실행하고, 결과 그래프와 수치를 해석해 줍니다. 지금은 <b>${esc(ds.title)}</b> 데이터가 선택되어 있습니다.</p>
-      <div class="programs">
-        <div><span>과제 1</span><b>선형회귀</b><p>최소제곱법으로 y = ax + b를 구하고 잔차를 보여줍니다.</p></div>
-        <div><span>과제 1</span><b>비선형회귀</b><p>다항식·지수·거듭제곱 모델을 교차검증으로 비교해 고릅니다.</p></div>
-        <div><span>과제 2</span><b>인공신경망</b><p>여러 입력으로 출력을 예측하고 학습 곡선과 변수 중요도를 보여줍니다.</p></div>
-      </div>
+      <p>이번 학기에 만든 프로그램들을 채팅으로 운용합니다. 요청하면 LLM이 알맞은 프로그램을 골라 실행하고, 결과 그래프와 수치를 해석해 줍니다. 지금은 <b>${esc(ds.title)}</b>가 선택되어 있습니다.</p>
+      <ol class="journey" aria-label="과제 흐름">
+        <li><span>과제 1 · 9월</span><b>회귀 분석기</b><p>최소제곱법과 경사하강법으로 직선·곡선 회귀</p><a href="${PREV}" target="_blank" rel="noopener">이전 사이트</a></li>
+        <li><span>과제 2 · 10월</span><b>인공신경망</b><p>MLP·역전파·Adam, 선체 단위 평가</p><a href="${PREV}" target="_blank" rel="noopener">이전 사이트</a></li>
+        <li><span>과제 3 · 11월</span><b>LLM 대화창</b><p>LM Studio의 Qwen3를 웹에서 대화로 사용</p><a href="${PREV}llm-chat.html" target="_blank" rel="noopener">이전 사이트</a></li>
+        <li class="now"><span>기말</span><b>Data Navigator</b><p>LLM이 과제 1·2 코드를 도구로 불러 실행</p><a href="guide.html">설명서</a></li>
+      </ol>
       <p class="status-line" id="welcomeStatus"></p>`;
     log.append(w);
     refreshStatus();
@@ -251,9 +254,7 @@
 
   /* ------------------------------------------------------------ 추천 질문 */
   const CHIPS = {
-    ship_draft: ['흘수와 배수량을 선형회귀로 분석해줘', '흘수 12.5 m일 때 배수량을 예측해줘', '배수량 분포를 보여줘', '최소제곱법이 뭐야?'],
-    ship_speed: ['선속과 동력 관계에 맞는 비선형 모델을 골라줘', '3차 다항식으로 회귀해줘', '선형, 비선형, 신경망을 비교해줘', '18노트일 때 필요한 동력은?'],
-    ship_fleet: ['신경망으로 동력을 예측하는 모델을 만들어줘', '길이 200, 폭 32, 흘수 12, 방형계수 0.8, 선속 15일 때 동력 예측해줘', '기초 통계와 상관관계 보여줘', '신경망이 회귀분석보다 나은 이유가 뭐야?'],
+    yacht: ['배의 속도와 물의 저항을 선형회귀로 분석해줘', '곡선 차수를 자동으로 골라 회귀해줘', '6개 입력으로 저항을 예측하는 신경망을 만들어줘', '처음 보는 선체로 모델 비교해줘', 'Froude 수 0.35일 때 저항은?', '경사하강법이 뭐야?'],
   };
   function renderChips() {
     const ds = DN.data.active();
@@ -262,7 +263,7 @@
     const list = CHIPS[ds.name] || ['이 데이터의 기초 통계를 보여줘', `${DN.josa(x, '와/과')} ${DN.josa(y, '를/을')} 선형회귀로 분석해줘`, `${x}-${y} 관계에 맞는 비선형 모델을 골라줘`, `신경망으로 ${DN.josa(o, '를/을')} 예측해줘`, '세 모델 비교해줘'];
     const box = $('#chips');
     box.innerHTML = '';
-    for (const q of [...list, '이 프로그램 사용법 알려줘']) {
+    for (const q of [...list, '이 프로그램은 어떻게 만들었어?']) {
       const c = el('button', 'chip', esc(q));
       c.type = 'button';
       c.addEventListener('click', () => send(q));
@@ -337,6 +338,7 @@
     if (showMsg) { st.className = 'conn-status'; st.textContent = '연결 확인 중…'; }
     try {
       const list = await DN.llm.listModels();
+      $('#baseUrl').value = DN.llm.config.baseUrl; // 1234/1235 자동으로 찾은 주소 표시
       saveSettings();
       st.className = 'conn-status ok';
       st.textContent = list.length ? `연결됨 · 모델 ${list.length}개 (${list.filter((m) => m.loaded).length}개 로드됨)` : '연결됐지만 모델이 없습니다. LM Studio에서 모델을 내려받아 로드하세요.';

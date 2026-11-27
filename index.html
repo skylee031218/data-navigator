@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Data Navigator — LLM 기반 자동 데이터분석 시스템</title>
-  <meta name="description" content="LM Studio 로컬 LLM과 대화하며 선형회귀, 비선형회귀, 인공신경망 분석을 실행하는 웹 프로그램">
+  <meta name="description" content="LM Studio 로컬 LLM과 대화하며 과제 1·2에서 만든 회귀 분석기와 인공신경망을 실행하는 웹 프로그램">
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
   <!-- 글꼴: 인터넷이 없으면 시스템 글꼴로 자동 대체됩니다 -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -27,7 +27,7 @@
       </svg>
       <div>
         <h1>Data Navigator</h1>
-        <p>LLM 기반 자동 데이터분석 시스템</p>
+        <p>LLM 기반 자동 데이터분석 시스템 · <a href="guide.html" class="tb-link">설명서</a></p>
       </div>
     </div>
     <dl class="tb-cell"><dt>LLM 서버</dt><dd id="tbServer"><span class="dot" aria-hidden="true"></span><span class="tb-server-text">확인 중</span></dd></dl>
@@ -70,10 +70,10 @@
             <label class="check"><input type="checkbox" id="offlineChk"> LLM 없이 규칙 모드로 실행</label>
             <p class="conn-status" id="connStatus" role="status"></p>
             <ol class="howto">
-              <li>LM Studio에서 모델을 로드합니다 (Qwen2.5 Instruct 계열 추천).</li>
-              <li>Developer 탭에서 서버를 시작합니다.</li>
-              <li>서버 설정에서 <b>CORS</b>를 켭니다.</li>
-              <li>위의 <b>연결 확인</b>을 누릅니다.</li>
+              <li>LM Studio에서 모델(예: Qwen3 8B)을 불러옵니다.</li>
+              <li>설정 → <b>Local Model API</b>에서 서버를 켭니다. (예전 버전은 Developer 탭)</li>
+              <li>같은 화면에서 <b>CORS</b>를 켭니다.</li>
+              <li>위의 <b>연결 확인</b>을 누릅니다. 1234·1235 포트는 자동으로 찾습니다.</li>
             </ol>
           </div>
         </details>
@@ -106,7 +106,7 @@
       <label class="field-label" for="pasteName">데이터 이름</label>
       <input class="field" id="pasteName" value="붙여넣은 데이터">
       <label class="field-label" for="pasteText">내용</label>
-      <textarea class="field mono" id="pasteText" rows="10" placeholder="속도,저항&#10;10,120&#10;12,175&#10;14,240"></textarea>
+      <textarea class="field mono" id="pasteText" rows="10" placeholder="속도,저항&#10;0.15,0.27&#10;0.25,1.82&#10;0.35,7.16"></textarea>
       <p class="conn-status err" id="pasteErr" role="alert"></p>
       <div class="btn-row end">
         <button class="btn" value="cancel" type="submit" formnovalidate>취소</button>
@@ -115,7 +115,10 @@
     </form>
   </dialog>
 
-  <!-- 스크립트 순서: 기본 → 도구(프로그램) → LLM 연결 → 챗봇 → 화면 -->
+  <!-- 스크립트 순서: 과제 1·2 원본 코드 → 기본 → 도구(프로그램) → LLM 연결 → 챗봇 → 화면 -->
+  <script src="js/assignments/reg-core.js"></script>
+  <script src="js/assignments/nn-core.js"></script>
+  <script src="js/data/yacht.js"></script>
   <script src="js/core/math.js"></script>
   <script src="js/core/data.js"></script>
   <script src="js/core/chart.js"></script>

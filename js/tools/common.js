@@ -58,7 +58,7 @@
     const yName = DN.data.resolveColumn(ds, args.y || ds.defaults.y);
     if (xName === yName) throw new ToolError('x와 y에 같은 열을 지정했습니다. 서로 다른 열을 골라 주세요.');
     const { arrays, dropped } = DN.data.select(ds, [xName, yName]);
-    return { x: arrays[0], y: arrays[1], xName, yName, dsTitle: ds.title, dsName: ds.name, dropped };
+    return { x: arrays[0], y: arrays[1], xName, yName, dsTitle: ds.title, dsName: ds.name, dropped, aliases: ds.aliases };
   };
 
   T.requireN = (n, min, what) => {
@@ -90,6 +90,36 @@
 
   /** 화면용 지표 블록 */
   T.metrics = (items) => ({ type: 'metrics', items });
+
+  /* ---------------- 과제 1 Reg 코드를 쓰는 공통 함수 ---------------- */
+
+  /** 최소제곱법만 빠르게 (교차검증처럼 여러 번 맞출 때): 과제 1 Reg 의 함수 조합 */
+  T.regLS = (x, y, d) => {
+    const R = window.Reg;
+    const { X, means, stds } = R.features(x, d);
+    const { A, b } = R.gram(X, y);
+    return R.toOriginal(R.leastSquares(A, b), means, stds);
+  };
+
+  /**
+   * 경사하강법 결과 확인 + 오차 감소 그래프 (과제 1의 '경사하강법 오차 감소' 기능)
+   * 판정 기준과 문구는 과제 1 화면과 같다: MSE 가 최소제곱법 공식의 최솟값과 같은지 본다.
+   */
+  T.gdChart = (fit) => {
+    const same = Math.abs(fit.mse - fit.mseLS) <= 1e-4 * fit.mseLS;
+    const diff = (fit.mse - fit.mseLS) / fit.mseLS;
+    const check = `경사하강법 ${fit.steps.toLocaleString()}걸음 · MSE ${M.fmt(fit.mse, 5)} · 최소제곱법 공식의 최솟값과 ${same ? '같음 ✓' : `거의 같음 (공식 MSE ${M.fmt(fit.mseLS, 5)}) · 차수가 높을수록 바닥까지 가는 데 오래 걸려요`}`;
+    if (fit.steps < 10) return { type: 'note', text: check + ' (입력이 하나인 직선이라 몇 걸음 만에 바닥에 도착했어요)', diff, same, check };
+    const L = fit.losses, stepN = Math.max(1, Math.ceil(L.length / 300));
+    const pts = L.map((v, i) => [i + 1, v]).filter((_, i) => i % stepN === 0 || i === L.length - 1);
+    return {
+      type: 'chart', caption: check, diff, same, check,
+      svg: DN.chart.xy({
+        title: '경사하강법 오차 감소 (과제 1 Reg.gradientDescent)', xLabel: '반복 횟수', yLabel: '오차 MSE (로그 눈금)', yLog: true,
+        series: [{ type: 'line', points: pts, color: DN.chart.colors.sea, label: '경사하강법 오차' }],
+      }),
+    };
+  };
 
   /** 그래프에 그릴 매끈한 곡선 점 */
   T.curve = (fn, xmin, xmax, n = 160) => M.linspace(xmin, xmax, n).map((x) => [x, fn(x)]);

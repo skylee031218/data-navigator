@@ -157,7 +157,7 @@
   function hbars(opt) {
     const items = opt.items; // [{label, value}]
     const W = opt.width || 640, rowH = 30;
-    const pad = { l: 120, r: 96, t: opt.title ? 40 : 16, b: 16 };
+    const pad = { l: Math.min(W * 0.42, Math.max(90, ...items.map((d) => textW(d.label, 12))) + 22), r: 96, t: opt.title ? 40 : 16, b: 16 };
     const H = pad.t + pad.b + items.length * rowH;
     const vmax = Math.max(...items.map((d) => d.value), 1e-12);
     const pw = W - pad.l - pad.r;

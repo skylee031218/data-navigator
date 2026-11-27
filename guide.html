@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>설명서 — Data Navigator</title>
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+  <style>
+    body.doc { display: block; height: auto; overflow: auto; background-color: var(--paper);
+      background-image: linear-gradient(var(--grid-minor) 1px, transparent 1px), linear-gradient(90deg, var(--grid-minor) 1px, transparent 1px);
+      background-size: 12px 12px; }
+    .doc-head { background: var(--sheet); border-bottom: 1.5px solid var(--ink); position: relative; }
+    .doc-head::after { content: ''; position: absolute; left: 0; right: 0; bottom: -4.5px; height: 3px; background: var(--hull); }
+    .doc-head .inner { max-width: 880px; margin: 0 auto; padding: 18px 24px; display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
+    .doc-head h1 { margin: 0; font-size: 22px; letter-spacing: -0.015em; }
+    .doc-head p { margin: 2px 0 0; color: var(--steel); font-size: 13.5px; }
+    .doc-head a.btn { text-decoration: none; }
+    article { max-width: 880px; margin: 28px auto 60px; padding: 0 24px; }
+    article section { background: var(--sheet); border: 1px solid var(--ink-soft); border-radius: 4px; padding: 24px 28px; margin-bottom: 18px; }
+    article h2 { font-size: 19px; margin: 0 0 12px; letter-spacing: -0.01em; }
+    article h3 { font-size: 15.5px; margin: 18px 0 6px; }
+    article p, article li { max-width: 72ch; }
+    article p { margin: 0 0 10px; }
+    article ul, article ol { margin: 6px 0 10px; padding-left: 22px; }
+    article li { margin: 4px 0; }
+    article a { color: var(--sea); }
+    article code { font-family: var(--mono); font-size: 0.88em; background: #EEF2F5; padding: 1px 5px; border-radius: 3px; }
+    .lead { font-size: 16.5px; line-height: 1.7; }
+    .talk { border-left: 3px solid var(--ink); padding: 8px 0 8px 14px; margin: 14px 0 0; font-size: 14.5px; }
+    .talk p { margin: 0 0 6px; }
+    .talk b { display: inline-block; min-width: 40px; }
+    table.t { width: 100%; border-collapse: collapse; font-size: 14px; margin: 8px 0 6px; }
+    table.t th, table.t td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--rule); vertical-align: top; }
+    table.t th { font-size: 12.5px; color: var(--steel); font-weight: 500; border-bottom-color: var(--ink-soft); }
+    table.t td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    table.t tr.hl td { font-weight: 600; }
+    .flow { display: grid; grid-template-columns: 1fr auto 1fr auto 1fr auto 1fr; align-items: stretch; gap: 0; margin: 12px 0 4px; }
+    .flow div { border: 1px solid var(--ink-soft); background: #fff; padding: 10px 12px; font-size: 13.5px; border-radius: 3px; }
+    .flow div b { display: block; font-size: 14px; margin-bottom: 2px; }
+    .flow i { align-self: center; padding: 0 8px; color: var(--steel); font-style: normal; }
+    .scroll { overflow-x: auto; }
+    footer.doc-foot { max-width: 880px; margin: 0 auto 40px; padding: 0 24px; color: var(--steel); font-size: 13px; }
+    @media (max-width: 760px) {
+      article section { padding: 18px 16px; }
+      .flow { grid-template-columns: 1fr; }
+      .flow i { transform: rotate(90deg); justify-self: center; padding: 2px 0; }
+    }
+  </style>
+</head>
+<body class="doc">
+  <header class="doc-head">
+    <div class="inner">
+      <div>
+        <h1>Data Navigator 설명서</h1>
+        <p>데이터처리개론 2026-2 기말 과제 · LLM 기반 자동 데이터분석 시스템 · 조선해양공학과 2229257 이민호</p>
+      </div>
+      <a class="btn primary" href="index.html">프로그램 열기</a>
+    </div>
+  </header>
+
+  <article>
+    <section>
+      <h2>한눈에 보기</h2>
+      <p class="lead">이번 학기에 직접 만든 <b>회귀 분석기(과제 1)</b>와 <b>인공신경망(과제 2)</b>을, 과제 3에서 설치한 <b>오픈소스 LLM(LM Studio · Qwen3 8B)</b>과 대화하며 운용하는 웹 프로그램입니다. 메뉴를 찾아 누를 필요 없이 하고 싶은 분석을 말로 요청하면, LLM이 알맞은 프로그램을 골라 실행하고 결과를 해석합니다.</p>
+      <div class="talk">
+        <p><b>나</b> 처음 보는 선체로 모델 비교해줘</p>
+        <p><b>LLM</b> (과제 2 신경망 코드로 4개 모델을 학습하고 같은 시험 데이터로 채점)<br>무작위로 시험하면 신경망이 가장 정확하지만(R² 0.989), 학습에 없던 선체 5척으로 시험하면 속도 하나만 쓴 3차 곡선이 더 정확합니다(R² 0.984)…</p>
+      </div>
+    </section>
+
+    <section>
+      <h2>과제 1 → 2 → 3 → 기말</h2>
+      <p>기말 과제는 새 계산 프로그램을 만든 것이 아니라, 이전 과제에서 만든 코드를 <b>수정 없이 가져와</b> LLM이 부를 수 있는 '도구'로 연결한 것입니다. 결과 카드마다 어느 과제의 코드로 계산했는지 표시됩니다.</p>
+      <div class="scroll">
+      <table class="t">
+        <thead><tr><th>과제</th><th>만든 것</th><th>이 사이트에서</th><th>파일</th></tr></thead>
+        <tbody>
+          <tr><td>과제 1 (9월)</td><td>회귀 분석기: 최소제곱법, 경사하강법, 2~5차 곡선</td><td>선형회귀 · 비선형회귀 도구의 계산</td><td><code>js/assignments/reg-core.js</code></td></tr>
+          <tr><td>과제 2 (10월)</td><td>인공신경망: MLP, 역전파, Adam, 선체 단위 평가, 비교 모델</td><td>인공신경망 · 모델 비교 도구의 계산</td><td><code>js/assignments/nn-core.js</code></td></tr>
+          <tr><td>과제 3 (11월)</td><td>LM Studio LLM 대화창 (포트 자동 찾기, 스트리밍)</td><td>대화를 이해하고 도구를 고르는 두뇌</td><td><code>js/llm.js</code></td></tr>
+          <tr class="hl"><td>기말</td><td>도구 호출 챗봇, 결과 카드, 규칙 모드</td><td>세 과제를 대화 하나로 연결</td><td><code>js/agent.js</code>, <code>js/tools/</code></td></tr>
+        </tbody>
+      </table>
+      </div>
+      <p>이전 사이트: <a href="https://skylee031218.github.io/regression-analyzer/">회귀 분석기 · 인공신경망</a> · <a href="https://skylee031218.github.io/regression-analyzer/llm-chat.html">LLM 대화창</a></p>
+    </section>
+
+    <section>
+      <h2>작동 원리: 도구 호출 (Tool Calling)</h2>
+      <p>LLM은 계산을 직접 하지 않습니다. <b>어떤 프로그램을 어떤 값으로 실행할지</b>만 정합니다. 그래서 LLM이 숫자를 지어낼 수 없고, 모든 수치는 과제 코드가 계산한 값입니다.</p>
+      <div class="flow" aria-label="작동 순서">
+        <div><b>질문</b>사용자 요청 + 도구 설명서를 LLM에 보냄</div><i>→</i>
+        <div><b>도구 선택</b>LLM이 <code>neural_network(split=hull)</code>처럼 답함</div><i>→</i>
+        <div><b>계산</b>브라우저가 과제 1·2 코드로 실행</div><i>→</i>
+        <div><b>해석</b>결과 수치를 받은 LLM이 설명</div>
+      </div>
+      <h3>LLM이 부를 수 있는 도구</h3>
+      <div class="scroll">
+      <table class="t">
+        <thead><tr><th>도구 이름</th><th>하는 일</th><th>계산 코드</th></tr></thead>
+        <tbody>
+          <tr><td><code>linear_regression</code></td><td>직선 회귀, 잔차 그래프, 경사하강법 오차 감소 그래프</td><td>과제 1 <code>Reg.fit</code></td></tr>
+          <tr><td><code>nonlinear_regression</code></td><td>2~5차 곡선, 차수 자동 선택(교차검증), 차수별 R²</td><td>과제 1 <code>Reg.fit</code></td></tr>
+          <tr><td><code>neural_network</code></td><td>신경망 학습, 학습 곡선, 예측 vs 실제, 변수 중요도</td><td>과제 2 <code>NN.Trainer</code></td></tr>
+          <tr><td><code>compare_models</code></td><td>직선 · 3차 곡선 · 선형회귀 · 신경망을 같은 시험 데이터로 비교</td><td>과제 2 <code>NN.Trainer</code></td></tr>
+          <tr><td><code>predict</code></td><td>학습한 모델로 새 값 예측, 범위 밖이면 경고</td><td>위 모델 재사용</td></tr>
+          <tr><td><code>describe_data</code></td><td>평균 · 표준편차 · 분산, 히스토그램 + 정규분포 곡선</td><td>통계 복습 내용</td></tr>
+        </tbody>
+      </table>
+      </div>
+      <p>LM Studio가 꺼져 있으면 키워드로 요청을 파악하는 <b>규칙 모드</b>로 같은 도구를 실행합니다. 그래서 누구나 이 사이트를 열어 프로그램을 써 볼 수 있습니다.</p>
+    </section>
+
+    <section>
+      <h2>데이터: UCI Yacht Hydrodynamics</h2>
+      <p>과제 1·2에서 쓴 공공데이터입니다. 델프트 공대 수조 실험으로, 선체 22척을 각각 14단계 속도로 시험한 308행입니다. (<a href="https://archive.ics.uci.edu/dataset/243/yacht+hydrodynamics">데이터 출처</a>)</p>
+      <div class="scroll">
+      <table class="t">
+        <thead><tr><th>열</th><th>뜻</th><th>대화에서 부르는 말</th></tr></thead>
+        <tbody>
+          <tr><td>부심위치(LCB)</td><td>부력 중심의 길이 방향 위치</td><td>LCB, 부심</td></tr>
+          <tr><td>주형계수(Cp)</td><td>선체가 양 끝으로 얼마나 뚱뚱한지</td><td>Cp, 주형계수</td></tr>
+          <tr><td>길이-배수량비 · 폭-흘수비 · 길이-폭비</td><td>선체 비율 3개</td><td>배수량비, 흘수비, 길이폭비</td></tr>
+          <tr><td>배의 속도(Froude)</td><td>Froude 수 Fn = V/√(gL)</td><td>속도, Froude</td></tr>
+          <tr><td>물의 저항(Resistance)</td><td>배수량당 잉여저항 (예측 대상)</td><td>저항</td></tr>
+        </tbody>
+      </table>
+      </div>
+      <p>CSV 파일 불러오기, 엑셀 표 붙여넣기로 다른 데이터도 분석할 수 있습니다. 한국어 엑셀에서 저장한 CSV도 읽습니다.</p>
+    </section>
+
+    <section>
+      <h2>분석 결과 (요트 데이터)</h2>
+      <div class="scroll">
+      <table class="t">
+        <thead><tr><th>분석</th><th>결과</th><th class="num">R²</th></tr></thead>
+        <tbody>
+          <tr><td>선형회귀 (속도 → 저항)</td><td>y = 121.67x − 24.48</td><td class="num">0.656</td></tr>
+          <tr><td>곡선 자동 선택</td><td>교차검증 결과 4차 곡선 선택 (3차 0.983 → 4차 0.988 → 5차 0.988)</td><td class="num">0.989</td></tr>
+          <tr><td>신경망 (입력 6개, 무작위 20% 시험)</td><td>입력 6 → 16 → 16 → 1, ReLU, 1000번</td><td class="num">0.989</td></tr>
+          <tr><td>신경망 (처음 보는 선체 5척으로 시험)</td><td>같은 설정</td><td class="num">0.962</td></tr>
+          <tr class="hl"><td>3차 곡선 (처음 보는 선체 5척으로 시험)</td><td>속도 하나만 사용</td><td class="num">0.984</td></tr>
+        </tbody>
+      </table>
+      </div>
+      <ul>
+        <li>저항은 속도가 빨라질수록 조파저항 때문에 급격히 커져서 직선으로는 R² 0.66밖에 되지 않습니다.</li>
+        <li>무작위로 시험하면 신경망이 가장 정확하지만, 학습에 없던 선체로 시험하면 단순한 3차 곡선이 더 정확합니다. 선체가 22척뿐이라 신경망이 선체 모양 값을 외운 것으로 보이며, <b>평가 방법에 따라 결론이 달라진다</b>는 것이 과제 2의 결론입니다.</li>
+        <li>신경망의 입력 변수 중요도에서는 <b>배의 속도</b>가 압도적으로 중요했습니다.</li>
+        <li>위 수치는 과제 2 설명서의 결과와 같습니다. 같은 코드와 같은 난수 시드(42)를 쓰기 때문입니다.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>사용 방법</h2>
+      <h3>1. LM Studio 켜기</h3>
+      <ul>
+        <li><b>새 버전(Bionic)</b>: 왼쪽 아래 설정 → Local Model API → Local API Server 켜기 → CORS 켜기</li>
+        <li><b>예전 버전</b>: Developer 탭 → Status를 Running → Server Settings에서 Enable CORS</li>
+        <li>모델은 도구 호출을 지원하는 Qwen3 8B, Qwen2.5 Instruct 계열을 권장합니다.</li>
+      </ul>
+      <h3>2. 프로그램 열기</h3>
+      <p>프로그램을 열고 왼쪽 "LM Studio 연결"에서 <b>연결 확인</b>을 누릅니다. 1234, 1235 포트는 자동으로 찾습니다. 브라우저가 로컬 네트워크 접근을 물으면 허용을 누르세요.</p>
+      <h3>3. 말로 요청하기</h3>
+      <ul>
+        <li>배의 속도와 물의 저항을 선형회귀로 분석해줘</li>
+        <li>곡선 차수를 자동으로 골라 회귀해줘</li>
+        <li>6개 입력으로 저항을 예측하는 신경망을 만들어줘 / tanh로 바꿔서 다시 해줘</li>
+        <li>처음 보는 선체로 모델 비교해줘</li>
+        <li>속도 0.35, LCB −2.3일 때 저항 예측해줘</li>
+        <li>경사하강법이 뭐야? / 이 프로그램은 어떻게 만들었어?</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>기말 과제에서 새로 만든 것</h2>
+      <ul>
+        <li><b>도구 호출 챗봇</b>: LLM이 과제 코드를 골라 실행하고, 필요하면 여러 도구를 이어서 호출 (예: 모델 학습 → 예측)</li>
+        <li><b>결과 카드</b>: 식, 지표, 그래프, 비교표와 함께 어느 과제 코드로 계산했는지 표시. 그래프는 PNG로 저장</li>
+        <li><b>곡선 차수 자동 선택</b>: k-겹 교차검증으로 과적합되지 않는 차수 선택</li>
+        <li><b>입력 변수 중요도</b>: 입력 하나씩 섞어 보며 오차 증가량으로 계산</li>
+        <li><b>외삽 경고</b>: 학습 범위 밖의 값을 예측하면 알려 줌</li>
+        <li><b>규칙 모드</b>: LLM 없이도 키워드로 같은 도구를 실행</li>
+        <li><b>작은 로컬 모델 대응</b>: 생각 과정(<code>&lt;think&gt;</code>) 접기, 글로 쓴 도구 호출 복구, 긴 대화 자르기</li>
+        <li>외부 라이브러리 없이 HTML · CSS · JavaScript만 사용 (그래프도 직접 그림)</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>파일 구조</h2>
+      <div class="scroll">
+      <table class="t">
+        <tbody>
+          <tr><td><code>index.html</code></td><td>프로그램 화면</td></tr>
+          <tr><td><code>js/assignments/</code></td><td>과제 1 <code>Reg</code>, 과제 2 <code>nn.js</code> 원본 계산 코드</td></tr>
+          <tr><td><code>js/tools/</code></td><td>LLM이 부르는 도구 (과제 코드를 불러 결과 카드로 만듦)</td></tr>
+          <tr><td><code>js/llm.js</code></td><td>LM Studio 연결 (스트리밍, 도구 호출, 포트 자동 찾기)</td></tr>
+          <tr><td><code>js/agent.js</code></td><td>LLM ↔ 도구 반복 루프, 시스템 프롬프트, 규칙 모드</td></tr>
+          <tr><td><code>js/core/</code></td><td>통계 함수, 데이터 관리, 그래프 그리기</td></tr>
+          <tr><td><code>js/data/yacht.js</code></td><td>UCI 요트 데이터 원본</td></tr>
+        </tbody>
+      </table>
+      </div>
+      <p>코드: <a href="https://github.com/skylee031218/data-navigator">github.com/skylee031218/data-navigator</a></p>
+    </section>
+  </article>
+  <footer class="doc-foot">데이터처리개론 2026-2 · 동아대학교 조선해양공학과 2229257 이민호</footer>
+</body>
+</html>
