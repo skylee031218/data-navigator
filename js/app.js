@@ -7,7 +7,7 @@
   'use strict';
 
   /* ★ 본인 정보로 바꾸세요 (표제란 '작성' 칸에 표시됩니다) */
-  const AUTHOR = '조선해양공학과 ○○○';
+  const AUTHOR = '조선해양공학과 2229257 이민호';
 
   const $ = (s) => document.querySelector(s);
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
