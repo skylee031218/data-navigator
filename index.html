@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Data Navigator — LLM 기반 자동 데이터분석 시스템</title>
+  <meta name="description" content="LM Studio 로컬 LLM과 대화하며 선형회귀, 비선형회귀, 인공신경망 분석을 실행하는 웹 프로그램">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <!-- 글꼴: 인터넷이 없으면 시스템 글꼴로 자동 대체됩니다 -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <!-- 상단: 선박 도면의 '표제란'처럼 프로그램 상태를 보여준다 -->
+  <header class="titleblock">
+    <div class="tb-name">
+      <button class="icon-btn tb-menu" id="menuBtn" type="button" aria-label="데이터 패널 열기" aria-controls="panel" aria-expanded="false">
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18" stroke="currentColor" stroke-width="2" fill="none"/></svg>
+      </button>
+      <svg class="tb-mark" viewBox="0 0 40 40" aria-hidden="true">
+        <path d="M4 22h32l-5 9H9z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/>
+        <path d="M2 22h36" stroke="#B3303A" stroke-width="2.2"/>
+        <path d="M14 22V12h10l4 10" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/>
+        <path d="M18 12V7" stroke="currentColor" stroke-width="2.2"/>
+      </svg>
+      <div>
+        <h1>Data Navigator</h1>
+        <p>LLM 기반 자동 데이터분석 시스템</p>
+      </div>
+    </div>
+    <dl class="tb-cell"><dt>LLM 서버</dt><dd id="tbServer"><span class="dot" aria-hidden="true"></span><span class="tb-server-text">확인 중</span></dd></dl>
+    <dl class="tb-cell tb-wide"><dt>모델</dt><dd id="tbModel">—</dd></dl>
+    <dl class="tb-cell tb-wide"><dt>데이터</dt><dd id="tbData">—</dd></dl>
+    <dl class="tb-cell tb-author"><dt>작성</dt><dd id="tbAuthor">—</dd></dl>
+  </header>
+
+  <div class="layout">
+    <!-- 왼쪽 패널: 데이터와 연결 설정 -->
+    <aside class="panel" id="panel" aria-label="데이터와 설정">
+      <section class="panel-sec">
+        <h2>데이터</h2>
+        <label class="field-label" for="dsSelect">분석할 데이터</label>
+        <select id="dsSelect" class="field"></select>
+        <p class="ds-desc" id="dsDesc"></p>
+        <div class="btn-row">
+          <button class="btn" id="uploadBtn" type="button">CSV 불러오기</button>
+          <button class="btn" id="pasteBtn" type="button">표 붙여넣기</button>
+        </div>
+        <input type="file" id="fileInput" accept=".csv,.tsv,.txt" hidden>
+        <p class="hint">엑셀에서 표를 복사해 붙여넣거나, CSV 파일을 화면에 끌어다 놓아도 됩니다.</p>
+        <div class="preview" id="preview"></div>
+      </section>
+
+      <section class="panel-sec">
+        <details id="connDetails">
+          <summary><h2>LM Studio 연결</h2></summary>
+          <div class="conn">
+            <label class="field-label" for="baseUrl">서버 주소</label>
+            <input class="field" id="baseUrl" type="url" spellcheck="false">
+            <label class="field-label" for="modelSelect">모델</label>
+            <div class="inline">
+              <select class="field" id="modelSelect"></select>
+              <button class="btn" id="refreshBtn" type="button">연결 확인</button>
+            </div>
+            <label class="field-label" for="temp">답변의 다양성 <output id="tempOut"></output></label>
+            <input id="temp" type="range" min="0" max="1" step="0.1">
+            <label class="check"><input type="checkbox" id="streamChk"> 답변을 실시간으로 표시</label>
+            <label class="check"><input type="checkbox" id="offlineChk"> LLM 없이 규칙 모드로 실행</label>
+            <p class="conn-status" id="connStatus" role="status"></p>
+            <ol class="howto">
+              <li>LM Studio에서 모델을 로드합니다 (Qwen2.5 Instruct 계열 추천).</li>
+              <li>Developer 탭에서 서버를 시작합니다.</li>
+              <li>서버 설정에서 <b>CORS</b>를 켭니다.</li>
+              <li>위의 <b>연결 확인</b>을 누릅니다.</li>
+            </ol>
+          </div>
+        </details>
+      </section>
+    </aside>
+
+    <!-- 오른쪽: 대화 -->
+    <main class="chat" id="chat">
+      <div class="log" id="log" aria-live="polite" aria-label="대화 내용"></div>
+      <div class="composer-wrap">
+        <div class="chips" id="chips" aria-label="추천 질문"></div>
+        <form class="composer" id="composer">
+          <label for="input" class="sr-only">메시지</label>
+          <textarea id="input" rows="1" placeholder="무엇을 분석할까요? (Enter 보내기, Shift+Enter 줄바꿈)"></textarea>
+          <button class="btn primary" id="sendBtn" type="submit">보내기</button>
+        </form>
+        <div class="composer-foot">
+          <button class="link-btn" id="clearBtn" type="button">대화 지우기</button>
+          <span id="modeHint"></span>
+        </div>
+      </div>
+      <div class="drop-overlay" id="dropOverlay" hidden><p>CSV 파일을 놓으면 데이터로 불러옵니다</p></div>
+    </main>
+  </div>
+
+  <dialog id="pasteDialog" aria-labelledby="pasteTitle">
+    <form method="dialog" class="paste-form" id="pasteForm">
+      <h2 id="pasteTitle">표 붙여넣기</h2>
+      <p class="hint">첫 줄은 열 이름입니다. 엑셀에서 복사한 표(탭 구분)나 쉼표로 구분한 CSV를 붙여넣으세요.</p>
+      <label class="field-label" for="pasteName">데이터 이름</label>
+      <input class="field" id="pasteName" value="붙여넣은 데이터">
+      <label class="field-label" for="pasteText">내용</label>
+      <textarea class="field mono" id="pasteText" rows="10" placeholder="속도,저항&#10;10,120&#10;12,175&#10;14,240"></textarea>
+      <p class="conn-status err" id="pasteErr" role="alert"></p>
+      <div class="btn-row end">
+        <button class="btn" value="cancel" type="submit" formnovalidate>취소</button>
+        <button class="btn primary" id="pasteOk" type="button">불러오기</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 스크립트 순서: 기본 → 도구(프로그램) → LLM 연결 → 챗봇 → 화면 -->
+  <script src="js/core/math.js"></script>
+  <script src="js/core/data.js"></script>
+  <script src="js/core/chart.js"></script>
+  <script src="js/tools/common.js"></script>
+  <script src="js/tools/linear.js"></script>
+  <script src="js/tools/nonlinear.js"></script>
+  <script src="js/tools/neural.js"></script>
+  <script src="js/tools/extra.js"></script>
+  <script src="js/llm.js"></script>
+  <script src="js/agent.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
